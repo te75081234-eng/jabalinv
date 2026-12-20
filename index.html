@@ -28,7 +28,7 @@ hr{border:0;border-top:1px solid var(--line);margin:14px 0}
 .bill .lbl{font-weight:700;margin-bottom:2px}
 .inv{flex:0 0 auto;min-width:250px}
 .inv .row{display:flex;justify-content:flex-end;gap:22px;align-items:center;margin-bottom:6px}
-.inv .row b{font-weight:700}
+.inv .row b{font-weight:700;min-width:104px;text-align:right}
 .inv .row .v{min-width:110px;text-align:right}
 .f{width:100%;border:0;border-bottom:1px dashed transparent;background:transparent;font:inherit;color:inherit;padding:2px 3px;margin:0;border-radius:3px;outline:0;resize:none;display:block}
 .f:hover{background:#f3f6fd}
@@ -80,6 +80,15 @@ tbody td{padding:8px 6px;vertical-align:top;border-bottom:1px solid var(--line)}
 .toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:#0f172a;color:#fff;padding:10px 16px;border-radius:10px;z-index:50;opacity:0;pointer-events:none;transition:opacity .2s;max-width:90vw}
 .toast.show{opacity:1}.toast.err{background:#b91c1c}
 @media (max-width:600px){.paper{padding:20px 14px}.title{margin-top:0;font-size:19px}.co h1{font-size:18px}.wrap{padding:8px}}
+#login{position:fixed;inset:0;z-index:100;background:#e9edf3;display:flex;align-items:center;justify-content:center;padding:16px}
+#login[hidden]{display:none}
+.lgcard{background:#fff;border-radius:16px;padding:28px 24px;max-width:400px;width:100%;box-shadow:0 6px 30px rgba(15,23,42,.15);text-align:center}
+.lgcard h1{margin:0 0 6px;font-size:22px}.lgcard p{color:var(--mut);font-size:14px;margin:6px 0 16px}
+.lgcard input{width:100%;border:1px solid #cbd5e1;border-radius:8px;padding:10px;font:inherit;margin-bottom:10px}
+.lgcard .btn{width:100%;padding:11px 14px}
+.lgcard .lnk{background:none;border:0;color:var(--accent);margin-top:12px;font-size:13px;padding:4px}
+#lgErr{color:#b91c1c;font-size:13px;margin-top:10px;min-height:1em}
+#who{font-size:12px;color:var(--mut)}
 dialog{border:0;border-radius:14px;padding:0;width:min(560px,94vw);max-height:92vh;box-shadow:0 10px 40px rgba(15,23,42,.35)}
 dialog::backdrop{background:rgba(15,23,42,.45)}
 dialog form{padding:18px 20px;overflow:auto;max-height:92vh}
@@ -116,6 +125,7 @@ dialog .actions{display:flex;gap:8px;align-items:center;margin-top:8px}
   <button class="btn" id="btnList">Saved invoices</button>
   <button class="btn" id="btnSettings">&#9881; Settings</button>
   <button class="btn" id="btnDrive" hidden>&#9729; Drive sync</button>
+  <span id="who" hidden></span><button class="btn" id="btnOut" hidden>Sign out</button>
 </div>
 
 <aside class="drawer no-print" id="drawer">
@@ -204,9 +214,21 @@ dialog .actions{display:flex;gap:8px;align-items:center;margin-top:8px}
   </form>
 </dialog>
 
+<div id="login" class="no-print" hidden>
+  <div class="lgcard">
+    <h1>Tax Invoice Maker</h1>
+    <p>Sign in with your Google account. Your invoices are kept in your own Google Drive and are loaded after you sign in.</p>
+    <div id="lgClientRow"><input id="lgClient" placeholder="Google Client ID (one time)" autocomplete="off"></div>
+    <button class="btn primary" id="lgBtn">Sign in with Google</button>
+    <div id="lgErr"></div>
+    <button class="lnk" id="lgSkip" hidden>Use on this device without login</button>
+  </div>
+</div>
+
 <div class="toast" id="toast"></div>
 
 <script>
+window.GOOGLE_CLIENT_ID = ''; /* optional: paste your Google Client ID here so the login page never asks for it */
 const $ = (s, r = document) => r.querySelector(s);
 const r3 = n => Math.round((n + Number.EPSILON) * 1000) / 1000;
 const DEFAULT_CFG = {
@@ -309,7 +331,24 @@ function mergeDB(a, b) {
 /* ---------- Google Drive sync from the browser (used when there is no server, e.g. GitHub Pages) ---------- */
 const Gdrive = {
   FILE: 'jabal-invoices-data.json',
-  token: null, exp: 0,
+  token: null, exp: 0, user: null,
+  restoreSession() {
+    try { const s = JSON.parse(sessionStorage.getItem('gd_sess')); if (s && s.token && s.exp > Date.now()) { this.token = s.token; this.exp = s.exp; this.user = s.email; return true; } } catch (e) {}
+    return false;
+  },
+  saveSession() { if (this.user && this.token) sessionStorage.setItem('gd_sess', JSON.stringify({ email: this.user, token: this.token, exp: this.exp })); },
+  async login() {
+    this.token = null;
+    const t = await this.auth(localStorage.getItem('gd_ok') ? 'select_account' : 'consent');
+    const r = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', { headers: { Authorization: 'Bearer ' + t } });
+    if (!r.ok) throw new Error('Could not read your Google account');
+    const u = await r.json();
+    const prev = localStorage.getItem('gd_user');
+    if (prev && prev !== u.email) { Local.save(Local.empty()); localStorage.removeItem('gd_file'); }
+    localStorage.setItem('gd_user', u.email); localStorage.setItem('gd_ok', '1');
+    this.user = u.email; this.saveSession();
+    return u.email;
+  },
   get clientId() { return localStorage.getItem('gd_client') || window.GOOGLE_CLIENT_ID || ''; },
   get connected() { return !!localStorage.getItem('gd_ok'); },
   loadGIS() {
@@ -320,16 +359,16 @@ const Gdrive = {
       document.head.appendChild(s);
     });
   },
-  async auth() {
+  async auth(prompt) {
     if (this.token && Date.now() < this.exp) return this.token;
     await this.loadGIS();
     return new Promise((res, rej) => {
       const tc = google.accounts.oauth2.initTokenClient({
-        client_id: this.clientId, scope: 'https://www.googleapis.com/auth/drive.file',
-        callback: r => { if (r.error) return rej(new Error(r.error_description || r.error)); this.token = r.access_token; this.exp = Date.now() + (r.expires_in - 60) * 1000; res(this.token); },
+        client_id: this.clientId, scope: 'https://www.googleapis.com/auth/drive.file openid email',
+        callback: r => { if (r.error) return rej(new Error(r.error_description || r.error)); this.token = r.access_token; this.exp = Date.now() + (r.expires_in - 60) * 1000; this.saveSession(); res(this.token); },
         error_callback: e => rej(new Error(e.type === 'popup_failed_to_open' ? 'Popup blocked - tap Drive sync again' : 'Google sign-in cancelled')),
       });
-      tc.requestAccessToken({ prompt: this.connected ? '' : 'consent' });
+      tc.requestAccessToken({ prompt: prompt !== undefined ? prompt : (this.connected ? '' : 'consent') });
     });
   },
   async api(url, opt = {}) {
@@ -603,16 +642,58 @@ function setMode() {
   if (store === Remote) return;
   m.className = 'off';
   m.textContent = '\u25CF browser mode' + (Gdrive.connected ? ' \u00B7 Drive sync on' : ' (this device only)');
+  const w = $('#who'), o = $('#btnOut');
+  w.hidden = o.hidden = !Gdrive.user; w.textContent = Gdrive.user || '';
 }
 
 /* ---------- boot ---------- */
-(async function init() {
-  try { const pg = await Remote.j('GET', '/api/ping'); store = Remote; $('#mode').textContent = '\u25CF database connected' + (pg.drive ? ' \u00B7 Google Drive backup on' : ''); }
-  catch (e) { store = Local; $('#btnDrive').hidden = false; setMode(); if (Gdrive.clientId) Gdrive.loadGIS().catch(() => {}); }
+async function startApp() {
   await loadCustomers();
   try { const st = await store.settings(); showSig(st.signature_image); loadCfg(st.company_cfg); } catch (e) {}
   applyCfg();
   await newInvoice();
+}
+function showLogin() {
+  $('#login').hidden = false;
+  $('#lgClientRow').hidden = !!Gdrive.clientId;
+  $('#lgSkip').hidden = !!Gdrive.clientId;
+  if (Gdrive.clientId) Gdrive.loadGIS().catch(() => {});
+}
+async function enterApp() {
+  $('#login').hidden = true;
+  $('#btnDrive').hidden = false;
+  setMode();
+  await startApp();
+}
+$('#lgBtn').onclick = async () => {
+  const err = $('#lgErr'); err.textContent = '';
+  if (!Gdrive.clientId) {
+    const v = $('#lgClient').value.trim();
+    if (!/\.apps\.googleusercontent\.com$/.test(v)) { err.textContent = 'Enter a valid Google Client ID (ends with .apps.googleusercontent.com)'; return; }
+    localStorage.setItem('gd_client', v);
+  }
+  $('#lgBtn').disabled = true; $('#lgBtn').textContent = 'Signing in...';
+  try {
+    await Gdrive.login();
+    $('#lgBtn').textContent = 'Loading your invoices...';
+    try { await Gdrive.sync(); } catch (e) { toast('Signed in, but Drive sync failed: ' + e.message, true); }
+    await enterApp();
+  } catch (e) { err.textContent = e.message; }
+  $('#lgBtn').disabled = false; $('#lgBtn').textContent = 'Sign in with Google';
+};
+$('#lgSkip').onclick = () => { sessionStorage.setItem('nologin', '1'); enterApp(); };
+$('#btnOut').onclick = async () => {
+  if (!confirm('Sign out? Your invoices stay safe in Google Drive and are removed from this device.')) return;
+  try { toast('Syncing...'); await Gdrive.sync(); }
+  catch (e) { if (!confirm('Could not sync to Drive (' + e.message + '). Sign out anyway? Unsynced changes on this device will be lost.')) return; }
+  Local.save(Local.empty()); sessionStorage.clear(); localStorage.removeItem('gd_file');
+  Gdrive.token = null; Gdrive.user = null; location.reload();
+};
+
+(async function init() {
+  try { const pg = await Remote.j('GET', '/api/ping'); store = Remote; $('#mode').textContent = '\u25CF database connected' + (pg.drive ? ' \u00B7 Google Drive backup on' : ''); await startApp(); return; }
+  catch (e) { store = Local; }
+  if (Gdrive.restoreSession() || sessionStorage.getItem('nologin')) await enterApp(); else showLogin();
 })();
 </script>
 </body>

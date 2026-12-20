@@ -7,6 +7,16 @@ Single-page invoice generator (index.html) with two ways to run:
 2. **Own server (optional)** - `python3 server.py` gives a SQLite database
    (see "Server mode" below).
 
+## Login (website mode)
+The website asks you to sign in with Google before showing any invoices. Your data is loaded from
+your own Google Drive after sign-in, and "Sign out" saves to Drive and then removes the data from
+that device. Different Google accounts never see each other's invoices (each has its own Drive file),
+so for a shared team all staff must use the same Google account.
+To avoid typing the Client ID on every new device, paste it into index.html:
+    window.GOOGLE_CLIENT_ID = 'xxxx.apps.googleusercontent.com';
+Note: this is a sign-in to YOUR Drive, not a password lock on the page itself - anyone can open the
+page, but without your Google account they see no invoices. Server mode (server.py) has no login.
+
 ## Settings
 The "Settings" button edits the company name, address lines, phone, email, document title,
 currency, invoice-number prefix, default unit / tax % / notes and the signature caption.
