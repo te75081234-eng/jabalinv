@@ -1,0 +1,619 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tax Invoice Maker</title>
+<style>
+:root{--ink:#0f172a;--mut:#64748b;--line:#94a3b8;--soft:#eef1f7;--accent:#1d4ed8}
+*{box-sizing:border-box}
+html,body{margin:0;background:#e9edf3;color:var(--ink);font-family:system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+button{font:inherit;cursor:pointer}
+.toolbar{position:sticky;top:0;z-index:20;display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:10px 14px;background:#fff;border-bottom:1px solid #dbe1ea}
+.toolbar .brand{font-weight:700;margin-right:auto}
+.btn{border:1px solid #cbd5e1;background:#fff;border-radius:8px;padding:8px 14px;font-weight:600}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.btn.danger{color:#b91c1c}
+#mode{font-size:12px;color:var(--mut)}
+#mode.off{color:#b45309}
+.wrap{padding:16px}
+.paper{background:#fff;max-width:820px;margin:0 auto;padding:36px 40px 28px;box-shadow:0 2px 14px rgba(15,23,42,.12);font-size:14px;line-height:1.35}
+.head{display:flex;justify-content:space-between;align-items:flex-start;gap:16px}
+.co h1{margin:0 0 3px;font-size:22px;font-weight:700}
+.co div{font-size:14px}
+.title{font-size:23px;font-weight:700;text-align:right;line-height:1.15;margin-top:36px}
+hr{border:0;border-top:1px solid var(--line);margin:14px 0}
+.meta{display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap}
+.bill{flex:1 1 280px;min-width:240px}
+.bill .lbl{font-weight:700;margin-bottom:2px}
+.inv{flex:0 0 auto;min-width:250px}
+.inv .row{display:flex;justify-content:flex-end;gap:22px;align-items:center;margin-bottom:6px}
+.inv .row b{font-weight:700}
+.inv .row .v{min-width:110px;text-align:right}
+.f{width:100%;border:0;border-bottom:1px dashed transparent;background:transparent;font:inherit;color:inherit;padding:2px 3px;margin:0;border-radius:3px;outline:0;resize:none;display:block}
+.f:hover{background:#f3f6fd}
+.f:focus{background:#eaf0ff;border-bottom-color:var(--accent)}
+.f.b{font-weight:700}.f.r{text-align:right}.f.sm{font-size:12.5px}
+.f::placeholder{color:#a7b0bf;font-weight:400}
+input[type=number]{-moz-appearance:textfield}
+input[type=number]::-webkit-outer-spin-button,input[type=number]::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
+.datebox{position:relative;display:inline-block;cursor:pointer;padding:2px 3px;border-radius:3px}
+.datebox:hover{background:#f3f6fd}
+.datebox input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+.tblwrap{overflow-x:auto;margin-top:18px}
+table{width:100%;border-collapse:collapse;min-width:640px}
+thead th{background:var(--soft);border-top:1px solid var(--line);border-bottom:1px solid var(--line);font-size:12.5px;text-transform:uppercase;text-align:left;padding:8px 6px;font-weight:700}
+thead th.r,td.r{text-align:right}
+tbody td{padding:8px 6px;vertical-align:top;border-bottom:1px solid var(--line)}
+.c-no{width:26px}.c-qty{width:78px}.c-price{width:104px}.c-tax{width:96px}.c-del{width:34px}
+.cur{display:flex;align-items:center;gap:3px;justify-content:flex-end}
+.cur span{font-size:13px;color:var(--ink)}
+.cur .f{width:64px}
+.rate{display:flex;align-items:center;justify-content:flex-end;font-size:12.5px}
+.rate .f{width:48px}
+.x{border:0;background:#fee2e2;color:#b91c1c;border-radius:6px;width:26px;height:26px;font-size:16px;line-height:1}
+.addrow{margin:10px 0 0}
+.totals{margin:6px 0 0 auto;width:min(100%,380px);border-collapse:collapse;min-width:0}
+.totals td{padding:7px 8px;border:0;font-size:14px}
+.totals td:last-child{text-align:right}
+.totals tr.g td{background:var(--soft);font-weight:700;border-top:1px solid var(--line);border-bottom:2px solid var(--line)}
+.notes{margin-top:18px}
+.notes .lbl{font-weight:700;font-size:12.5px;text-transform:uppercase;color:var(--mut)}
+.sign{margin-top:34px;text-align:right}
+.sign .for{font-weight:700;text-transform:uppercase;font-size:15px}
+.sigbox{display:inline-flex;flex-direction:column;align-items:center;justify-content:center;width:190px;height:96px;margin:10px 0 6px;cursor:pointer;border:1px dashed #cbd5e1;border-radius:6px;color:var(--mut);font-size:12px}
+.sigbox img{max-width:100%;max-height:100%;object-fit:contain}
+.sigbox.has{border-color:transparent}
+.signlbl{text-transform:uppercase;font-size:13.5px}
+.drawer{position:fixed;top:0;right:0;bottom:0;width:min(380px,92vw);background:#fff;z-index:30;box-shadow:-6px 0 24px rgba(15,23,42,.2);transform:translateX(105%);transition:transform .2s;display:flex;flex-direction:column}
+.drawer.open{transform:none}
+.drawer header{display:flex;align-items:center;gap:8px;padding:12px;border-bottom:1px solid #e2e8f0}
+.drawer header input{flex:1;border:1px solid #cbd5e1;border-radius:8px;padding:8px 10px;font:inherit}
+.drawer .list{overflow:auto;flex:1}
+.item{display:flex;align-items:center;gap:10px;padding:11px 14px;border-bottom:1px solid #eef1f6;cursor:pointer}
+.item:hover{background:#f5f8ff}
+.item .t{flex:1;min-width:0}
+.item .t b{display:block}
+.item .t small{color:var(--mut);display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.item .amt{font-weight:600;white-space:nowrap;font-size:13px}
+.empty{padding:24px;text-align:center;color:var(--mut)}
+.toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:#0f172a;color:#fff;padding:10px 16px;border-radius:10px;z-index:50;opacity:0;pointer-events:none;transition:opacity .2s;max-width:90vw}
+.toast.show{opacity:1}.toast.err{background:#b91c1c}
+@media (max-width:600px){.paper{padding:20px 14px}.title{margin-top:0;font-size:19px}.co h1{font-size:18px}.wrap{padding:8px}}
+dialog{border:0;border-radius:14px;padding:0;width:min(560px,94vw);max-height:92vh;box-shadow:0 10px 40px rgba(15,23,42,.35)}
+dialog::backdrop{background:rgba(15,23,42,.45)}
+dialog form{padding:18px 20px;overflow:auto;max-height:92vh}
+dialog h2{margin:0 0 4px}dialog h3{margin:16px 0 6px;font-size:13px;text-transform:uppercase;color:var(--mut)}
+dialog label{display:block;font-size:13px;font-weight:600;margin-bottom:10px}
+dialog label small{font-weight:400;color:var(--mut)}
+dialog input,dialog textarea{display:block;width:100%;margin-top:4px;border:1px solid #cbd5e1;border-radius:8px;padding:8px 10px;font:inherit;font-weight:400}
+dialog .two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+dialog .actions{display:flex;gap:8px;align-items:center;margin-top:8px}
+.hint2{font-size:12px;color:var(--mut)}
+@media (max-width:600px){dialog .two{grid-template-columns:1fr}}
+@media print{
+  @page{size:A4;margin:12mm}
+  html,body{background:#fff}
+  .no-print,.toolbar,.drawer,.toast,.c-del,.addrow{display:none!important}
+  .wrap{padding:0}
+  .paper{box-shadow:none;max-width:none;padding:0}
+  .f:hover,.f:focus{background:transparent}
+  .f::placeholder{color:transparent}
+  .is-empty{display:none!important}
+  .sigbox{border-color:transparent}
+  .sigbox .hint{display:none}
+  .tblwrap{overflow:visible}
+}
+</style>
+</head>
+<body>
+
+<div class="toolbar no-print">
+  <div class="brand">Tax Invoice Maker <span id="mode"></span></div>
+  <button class="btn" id="btnNew">+ New</button>
+  <button class="btn primary" id="btnSave">Save</button>
+  <button class="btn" id="btnPrint">Print / PDF</button>
+  <button class="btn" id="btnList">Saved invoices</button>
+  <button class="btn" id="btnSettings">&#9881; Settings</button>
+  <button class="btn" id="btnDrive" hidden>&#9729; Drive sync</button>
+</div>
+
+<aside class="drawer no-print" id="drawer">
+  <header>
+    <input id="search" type="search" placeholder="Search number or customer">
+    <button class="btn" id="btnClose">Close</button>
+  </header>
+  <div class="list" id="list"></div>
+</aside>
+
+<div class="wrap">
+<div class="paper" id="paper">
+  <div class="head">
+    <div class="co" id="coBlock"></div>
+    <div class="title" id="docTitle"></div>
+  </div>
+  <hr>
+
+  <div class="meta">
+    <div class="bill">
+      <div class="lbl">BILL TO</div>
+      <input class="f b" data-bind="customer.name" list="custlist" placeholder="Customer name" autocomplete="off">
+      <textarea class="f" rows="2" data-bind="customer.address" placeholder="Address (city, country...)"></textarea>
+      <div data-opt><input class="f" data-bind="customer.phone" placeholder="Phone (optional)"></div>
+      <div data-opt><input class="f" data-bind="customer.vat_no" placeholder="VAT / Tax no. (optional)"></div>
+      <datalist id="custlist"></datalist>
+    </div>
+    <div class="inv">
+      <div class="row"><b>Invoice#</b><span class="v"><input class="f r" data-bind="number" placeholder="INV-1"></span></div>
+      <div class="row"><b>Invoice Date:</b><span class="v"><label class="datebox"><span id="dateTxt"></span><input type="date" data-bind="date"></label></span></div>
+    </div>
+  </div>
+
+  <div class="tblwrap">
+  <table>
+    <thead><tr>
+      <th>#</th><th>Description</th><th class="r">Qty</th><th class="r">Price</th>
+      <th class="r">Taxable<br>Amount</th><th class="r">Tax</th><th class="r">Total</th><th class="c-del no-print"></th>
+    </tr></thead>
+    <tbody id="items"></tbody>
+  </table>
+  </div>
+  <div class="addrow no-print"><button class="btn" id="btnAdd">+ Add item</button></div>
+
+  <table class="totals">
+    <tr><td>TAXABLE AMOUNT</td><td id="tTaxable"></td></tr>
+    <tr><td>Tax</td><td id="tTax"></td></tr>
+    <tr class="g"><td>GRAND TOTAL</td><td id="tGrand"></td></tr>
+  </table>
+
+  <div class="notes" data-opt>
+    <div class="lbl">Notes</div>
+    <textarea class="f" rows="2" data-bind="notes" placeholder="Notes / payment terms (optional)"></textarea>
+  </div>
+
+  <div class="sign">
+    <div class="for" id="signFor"></div>
+    <div class="sigbox" id="sigbox" title="Click to add signature / stamp image"><span class="hint">Click to add signature / stamp</span></div>
+    <div class="signlbl" id="signLbl"></div>
+    <input type="file" id="sigfile" accept="image/*" hidden>
+  </div>
+</div>
+</div>
+
+
+<dialog id="dlg" class="no-print">
+  <form method="dialog" id="cfgForm">
+    <h2>Settings</h2>
+    <h3>Company details (shown on every invoice)</h3>
+    <label>Company name<input id="s_name"></label>
+    <label>Address / registration lines <small>(one line per row, e.g. address, P.O. Box, C.R.)</small><textarea id="s_lines" rows="5"></textarea></label>
+    <div class="two"><label>Phone<input id="s_phone"></label><label>Email<input id="s_email" type="email"></label></div>
+    <h3>Invoice</h3>
+    <div class="two"><label>Document title<input id="s_title"></label><label>Currency<input id="s_currency" maxlength="6"></label></div>
+    <div class="two"><label>Number prefix<input id="s_prefix" maxlength="20"></label><label>Default unit<input id="s_unit"></label></div>
+    <div class="two"><label>Default tax %<input id="s_tax" type="number" step="any" min="0"></label><label>Signature caption<input id="s_signlabel"></label></div>
+    <label>Signature heading <small>(blank = "For, company name")</small><input id="s_signtext"></label>
+    <label>Default notes for new invoices<textarea id="s_notes" rows="2"></textarea></label>
+    <p class="hint2">Signature / stamp image: click the signature box on the invoice. Changing company details also changes how older invoices look when printed again.</p>
+    <div class="actions">
+      <button type="button" class="btn danger" id="s_reset">Restore defaults</button>
+      <span style="flex:1"></span>
+      <button type="button" class="btn" id="s_cancel">Cancel</button>
+      <button type="submit" class="btn primary" id="s_save" value="save">Save settings</button>
+    </div>
+  </form>
+</dialog>
+
+<div class="toast" id="toast"></div>
+
+<script>
+const $ = (s, r = document) => r.querySelector(s);
+const r3 = n => Math.round((n + Number.EPSILON) * 1000) / 1000;
+const DEFAULT_CFG = {
+  company_name: 'Jabal Thamir trade& cont. co',
+  company_lines: 'wilayath ibra\nSultanate of Oman\nP.O. Box:55, P.C :400\nC.R:6009832',
+  phone: '79481988', email: 'ibra9009@gmail.com',
+  invoice_title: 'TAX INVOICE', currency: 'OMR', invoice_prefix: 'INV-',
+  default_unit: "Pc's", default_tax_rate: 0, sign_text: '', sign_label: 'Authorized Signature', default_notes: ''
+};
+let cfg = { ...DEFAULT_CFG };
+const fmt = n => cfg.currency + ' ' + r3(n).toFixed(3);
+const num = v => { const n = parseFloat(v); return isFinite(n) ? n : 0; };
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const todayISO = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0'); };
+const dmy = iso => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || ''); return m ? `${m[3]}-${m[2]}-${m[1]}` : ''; };
+
+/* ---------- calculation (same rules as the server) ---------- */
+function calcItem(it) {
+  const taxable = r3(num(it.qty) * num(it.price));
+  const tax = r3(taxable * num(it.tax_rate) / 100);
+  return { taxable, tax, total: r3(taxable + tax) };
+}
+function calcAll(items) {
+  let taxable = 0, tax = 0;
+  items.forEach(it => { const c = calcItem(it); taxable += c.taxable; tax += c.tax; });
+  return { taxable_total: r3(taxable), tax_total: r3(tax), grand_total: r3(taxable + tax) };
+}
+
+/* ---------- storage: server (SQLite) or browser fallback ---------- */
+const Remote = {
+  async j(method, url, body) {
+    const r = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+    const t = await r.json().catch(() => ({}));
+    if (!r.ok) throw Object.assign(new Error(t.error || r.statusText), { status: r.status });
+    return t;
+  },
+  list: () => Remote.j('GET', '/api/invoices'),
+  get: id => Remote.j('GET', '/api/invoices/' + id),
+  create: inv => Remote.j('POST', '/api/invoices', inv),
+  update: (id, inv) => Remote.j('PUT', '/api/invoices/' + id, inv),
+  remove: id => Remote.j('DELETE', '/api/invoices/' + id),
+  next: p => Remote.j('GET', '/api/next-number?prefix=' + encodeURIComponent(p || 'INV-')).then(r => r.number),
+  customers: () => Remote.j('GET', '/api/customers'),
+  settings: () => Remote.j('GET', '/api/settings'),
+  putSettings: s => Remote.j('PUT', '/api/settings', s),
+};
+const uid = () => (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+const Local = {
+  KEY: 'jt_invoice_db_v2',
+  empty() { return { invoices: [], deleted: {}, settings: {}, settings_updated: 0 }; },
+  load() {
+    try { const d = JSON.parse(localStorage.getItem(this.KEY)); if (d && d.invoices) return d; } catch (e) {}
+    try { // migrate data saved by the first version
+      const o = JSON.parse(localStorage.getItem('jt_invoice_db_v1'));
+      if (o && o.invoices) { const d = this.empty(); d.invoices = o.invoices.map(i => ({ ...i, id: uid(), updated: Date.now() })); d.settings = o.settings || {}; d.settings_updated = Date.now(); return d; }
+    } catch (e) {}
+    return this.empty();
+  },
+  save(d) { try { localStorage.setItem(this.KEY, JSON.stringify(d)); } catch (e) { throw new Error('Browser storage is full or blocked'); } },
+  async list() {
+    return this.load().invoices.map(i => ({ id: i.id, number: i.number, date: i.date, customer_name: i.customer.name, total: i.grand_total }))
+      .sort((a, b) => (b.date + b.number).localeCompare(a.date + a.number));
+  },
+  async get(id) { const i = this.load().invoices.find(x => x.id === id); if (!i) throw new Error('Invoice not found'); return i; },
+  async _put(inv, id) {
+    if (!inv.number || !inv.customer.name) throw new Error('Invoice number and customer name are required');
+    const d = this.load();
+    if (d.invoices.some(x => x.number === inv.number && x.id !== id)) throw Object.assign(new Error(`Invoice number ${inv.number} already exists`), { status: 409 });
+    const items = inv.items.map(it => ({ ...it, qty: num(it.qty), price: num(it.price), tax_rate: num(it.tax_rate), ...calcItem(it) }));
+    const rec = { id: id || uid(), number: inv.number, date: inv.date, customer: { ...inv.customer }, notes: inv.notes || '', items, ...calcAll(items), updated: Date.now() };
+    d.invoices = d.invoices.filter(x => x.id !== rec.id).concat(rec);
+    this.save(d);
+    return rec;
+  },
+  create(inv) { return this._put(inv, null); },
+  update(id, inv) { return this._put(inv, id); },
+  async remove(id) { const d = this.load(); d.invoices = d.invoices.filter(x => x.id !== id); d.deleted[id] = Date.now(); this.save(d); },
+  async next(p) { p = p || 'INV-'; const re = new RegExp('^' + p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(\\d+)$'); let m = 0; this.load().invoices.forEach(i => { const x = re.exec(i.number); if (x) m = Math.max(m, +x[1]); }); return p + (m + 1); },
+  async customers() {
+    const by = {};
+    this.load().invoices.slice().sort((a, b) => (a.updated || 0) - (b.updated || 0)).forEach(i => { by[i.customer.name.toLowerCase()] = { ...i.customer }; });
+    return Object.values(by).sort((a, b) => a.name.localeCompare(b.name));
+  },
+  async settings() { return this.load().settings; },
+  async putSettings(s) { const d = this.load(); Object.assign(d.settings, s); d.settings_updated = Date.now(); this.save(d); },
+};
+
+/* merge two copies of the database (this device + Google Drive); newest edit wins, deletions are remembered */
+function mergeDB(a, b) {
+  const out = { invoices: [], deleted: {}, settings: {}, settings_updated: 0 };
+  [a.deleted || {}, b.deleted || {}].forEach(m => Object.keys(m).forEach(k => { out.deleted[k] = Math.max(out.deleted[k] || 0, m[k]); }));
+  const map = {};
+  [...(a.invoices || []), ...(b.invoices || [])].forEach(i => { const c = map[i.id]; if (!c || (i.updated || 0) > (c.updated || 0)) map[i.id] = i; });
+  Object.values(map).forEach(i => { if ((out.deleted[i.id] || 0) >= (i.updated || 0) && out.deleted[i.id]) return; out.invoices.push(i); });
+  const newer = (b.settings_updated || 0) > (a.settings_updated || 0) ? b : a;
+  out.settings = { ...(newer.settings || {}) }; out.settings_updated = Math.max(a.settings_updated || 0, b.settings_updated || 0);
+  return out;
+}
+
+/* ---------- Google Drive sync from the browser (used when there is no server, e.g. GitHub Pages) ---------- */
+const Gdrive = {
+  FILE: 'jabal-invoices-data.json',
+  token: null, exp: 0,
+  get clientId() { return localStorage.getItem('gd_client') || window.GOOGLE_CLIENT_ID || ''; },
+  get connected() { return !!localStorage.getItem('gd_ok'); },
+  loadGIS() {
+    return new Promise((res, rej) => {
+      if (window.google && google.accounts && google.accounts.oauth2) return res();
+      const s = document.createElement('script'); s.src = 'https://accounts.google.com/gsi/client';
+      s.onload = res; s.onerror = () => rej(new Error('Cannot load Google sign-in (no internet?)'));
+      document.head.appendChild(s);
+    });
+  },
+  async auth() {
+    if (this.token && Date.now() < this.exp) return this.token;
+    await this.loadGIS();
+    return new Promise((res, rej) => {
+      const tc = google.accounts.oauth2.initTokenClient({
+        client_id: this.clientId, scope: 'https://www.googleapis.com/auth/drive.file',
+        callback: r => { if (r.error) return rej(new Error(r.error_description || r.error)); this.token = r.access_token; this.exp = Date.now() + (r.expires_in - 60) * 1000; res(this.token); },
+        error_callback: e => rej(new Error(e.type === 'popup_failed_to_open' ? 'Popup blocked - tap Drive sync again' : 'Google sign-in cancelled')),
+      });
+      tc.requestAccessToken({ prompt: this.connected ? '' : 'consent' });
+    });
+  },
+  async api(url, opt = {}) {
+    const t = await this.auth();
+    const r = await fetch(url, { ...opt, headers: { ...(opt.headers || {}), Authorization: 'Bearer ' + t } });
+    if (r.status === 401) this.token = null;
+    if (!r.ok) throw new Error('Drive error ' + r.status);
+    return r;
+  },
+  async findId() {
+    let id = localStorage.getItem('gd_file'); if (id) return id;
+    const q = encodeURIComponent(`name='${this.FILE}' and trashed=false`);
+    const j = await (await this.api(`https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id)&orderBy=${encodeURIComponent('modifiedTime desc')}`)).json();
+    id = j.files && j.files[0] && j.files[0].id;
+    if (id) localStorage.setItem('gd_file', id);
+    return id || null;
+  },
+  async sync() {
+    let id = await this.findId(), remote = null;
+    if (id) {
+      try { remote = await (await this.api(`https://www.googleapis.com/drive/v3/files/${id}?alt=media`)).json(); }
+      catch (e) { if (/404/.test(e.message)) { localStorage.removeItem('gd_file'); id = null; } else throw e; }
+    }
+    const merged = remote ? mergeDB(Local.load(), remote) : Local.load();
+    Local.save(merged);
+    const body = JSON.stringify(merged);
+    if (id) {
+      await this.api(`https://www.googleapis.com/upload/drive/v3/files/${id}?uploadType=media`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body });
+    } else {
+      const B = 'invb' + Date.now();
+      const mp = `--${B}\r\nContent-Type: application/json\r\n\r\n${JSON.stringify({ name: this.FILE })}\r\n--${B}\r\nContent-Type: application/json\r\n\r\n${body}\r\n--${B}--`;
+      const j = await (await this.api('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id', { method: 'POST', headers: { 'Content-Type': 'multipart/related; boundary=' + B }, body: mp })).json();
+      localStorage.setItem('gd_file', j.id);
+    }
+    localStorage.setItem('gd_ok', '1');
+  },
+};
+let store = Remote;
+
+/* ---------- state ---------- */
+const blankItem = () => ({ description: '', details: '', qty: 1, unit: cfg.default_unit, price: 0, tax_rate: num(cfg.default_tax_rate) });
+let inv = null;
+let customers = [];
+
+async function newInvoice() {
+  let number = '';
+  try { number = await store.next(cfg.invoice_prefix); } catch (e) {}
+  inv = { id: null, number, date: todayISO(), customer: { name: '', address: '', phone: '', vat_no: '' }, notes: cfg.default_notes || '', items: [blankItem()] };
+  fillForm();
+}
+
+/* ---------- form binding ---------- */
+const getPath = (o, p) => p.split('.').reduce((a, k) => (a == null ? '' : a[k]), o);
+const setPath = (o, p, v) => { const ks = p.split('.'); const last = ks.pop(); ks.reduce((a, k) => a[k], o)[last] = v; };
+const autosize = t => { t.style.height = 'auto'; t.style.height = (t.scrollHeight + 2) + 'px'; };
+
+function refreshEmpty() {
+  document.querySelectorAll('[data-opt]').forEach(w => {
+    const f = w.querySelector('[data-bind]');
+    w.classList.toggle('is-empty', !String(f.value || '').trim());
+  });
+}
+function fillForm() {
+  document.querySelectorAll('[data-bind]').forEach(el => {
+    el.value = getPath(inv, el.dataset.bind) ?? '';
+    if (el.tagName === 'TEXTAREA') autosize(el);
+  });
+  $('#dateTxt').textContent = dmy(inv.date) || 'Pick date';
+  renderItems();
+  refreshEmpty();
+}
+document.addEventListener('input', e => {
+  const el = e.target.closest('[data-bind]');
+  if (!el) return;
+  setPath(inv, el.dataset.bind, el.value);
+  if (el.tagName === 'TEXTAREA') autosize(el);
+  if (el.type === 'date') $('#dateTxt').textContent = dmy(el.value) || 'Pick date';
+  refreshEmpty();
+});
+$('[data-bind="customer.name"]').addEventListener('change', e => {
+  const c = customers.find(x => x.name.toLowerCase() === e.target.value.trim().toLowerCase());
+  if (c) {
+    inv.customer = { name: c.name, address: c.address || '', phone: c.phone || '', vat_no: c.vat_no || '' };
+    fillForm();
+  }
+});
+
+/* ---------- items ---------- */
+function renderItems() {
+  $('#items').innerHTML = inv.items.map((it, i) => `
+    <tr data-i="${i}">
+      <td class="c-no">${i + 1}</td>
+      <td><input class="f b" data-k="description" value="${esc(it.description)}" placeholder="Item name">
+          <input class="f sm" data-k="details" value="${esc(it.details)}" placeholder="Description (optional)"></td>
+      <td class="c-qty"><input class="f r" data-k="qty" type="number" step="any" min="0" inputmode="decimal" value="${esc(it.qty)}">
+          <input class="f sm r" data-k="unit" value="${esc(it.unit)}" placeholder="unit"></td>
+      <td class="c-price r"><div class="cur"><span>${esc(cfg.currency)}</span><input class="f r" data-k="price" type="number" step="0.001" min="0" inputmode="decimal" value="${esc(it.price)}"></div></td>
+      <td class="r" data-c="taxable"></td>
+      <td class="c-tax r"><div data-c="tax"></div><div class="rate"><input class="f r sm" data-k="tax_rate" type="number" step="any" min="0" inputmode="decimal" value="${esc(it.tax_rate)}">%</div></td>
+      <td class="r" data-c="total"></td>
+      <td class="c-del no-print"><button class="x" data-del title="Remove item">&times;</button></td>
+    </tr>`).join('');
+  recalc();
+}
+function recalc() {
+  document.querySelectorAll('#items tr').forEach(tr => {
+    const c = calcItem(inv.items[+tr.dataset.i]);
+    tr.querySelector('[data-c=taxable]').textContent = fmt(c.taxable);
+    tr.querySelector('[data-c=tax]').textContent = fmt(c.tax);
+    tr.querySelector('[data-c=total]').textContent = fmt(c.total);
+  });
+  const t = calcAll(inv.items);
+  $('#tTaxable').textContent = fmt(t.taxable_total);
+  $('#tTax').textContent = fmt(t.tax_total);
+  $('#tGrand').textContent = fmt(t.grand_total);
+}
+$('#items').addEventListener('input', e => {
+  const k = e.target.dataset.k; if (!k) return;
+  const i = +e.target.closest('tr').dataset.i;
+  inv.items[i][k] = ['qty', 'price', 'tax_rate'].includes(k) ? num(e.target.value) : e.target.value;
+  recalc();
+});
+$('#items').addEventListener('click', e => {
+  if (!e.target.closest('[data-del]')) return;
+  const i = +e.target.closest('tr').dataset.i;
+  if (inv.items.length === 1) inv.items[0] = blankItem(); else inv.items.splice(i, 1);
+  renderItems();
+});
+$('#btnAdd').onclick = () => { inv.items.push(blankItem()); renderItems(); };
+
+/* ---------- actions ---------- */
+let toastTimer;
+function toast(msg, err) {
+  const t = $('#toast'); t.textContent = msg; t.className = 'toast show' + (err ? ' err' : '');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.className = 'toast', 2600);
+}
+async function loadCustomers() {
+  try { customers = await store.customers(); } catch (e) { customers = []; }
+  $('#custlist').innerHTML = customers.map(c => `<option value="${esc(c.name)}">`).join('');
+}
+async function save() {
+  if (!inv.customer.name.trim()) return toast('Enter the customer name', true);
+  if (!inv.number.trim()) return toast('Enter the invoice number', true);
+  const payload = { number: inv.number, date: inv.date, customer: inv.customer, notes: inv.notes, items: inv.items };
+  try {
+    const saved = inv.id ? await store.update(inv.id, payload) : await store.create(payload);
+    inv = { ...saved };
+    toast('Saved: ' + inv.number);
+    loadCustomers(); if ($('#drawer').classList.contains('open')) renderList();
+    if (store === Local && Gdrive.connected && Gdrive.clientId) {
+      Gdrive.sync().then(() => { toast('Saved & synced to Google Drive'); setMode(); })
+        .catch(e => toast('Saved on this device. Drive sync failed: ' + e.message, true));
+    }
+  } catch (e) { toast(e.message, true); }
+}
+$('#btnSave').onclick = save;
+$('#btnNew').onclick = newInvoice;
+$('#btnPrint').onclick = () => { document.title = inv.number || 'Invoice'; window.print(); };
+document.addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.key === 's') { e.preventDefault(); save(); } });
+
+/* ---------- saved list ---------- */
+async function renderList() {
+  const q = $('#search').value.trim().toLowerCase();
+  let rows = [];
+  try { rows = await store.list(); } catch (e) { toast(e.message, true); }
+  rows = rows.filter(r => !q || (r.number + ' ' + r.customer_name).toLowerCase().includes(q));
+  $('#list').innerHTML = rows.length ? rows.map(r => `
+    <div class="item" data-id="${r.id}">
+      <div class="t"><b>${esc(r.number)}</b><small>${esc(r.customer_name)} &middot; ${esc(dmy(r.date))}</small></div>
+      <div class="amt">${fmt(r.total)}</div>
+      <button class="x" data-rm="${r.id}" title="Delete">&times;</button>
+    </div>`).join('') : '<div class="empty">No saved invoices</div>';
+}
+$('#btnList').onclick = () => { $('#drawer').classList.add('open'); renderList(); };
+$('#btnClose').onclick = () => $('#drawer').classList.remove('open');
+$('#search').addEventListener('input', renderList);
+$('#list').addEventListener('click', async e => {
+  const rm = e.target.closest('[data-rm]');
+  if (rm) {
+    e.stopPropagation();
+    if (!confirm('Delete this invoice permanently?')) return;
+    const id = rm.dataset.rm;
+    try { await store.remove(id); if (String(inv.id) === id) inv.id = null; renderList(); toast('Deleted'); } catch (err) { toast(err.message, true); }
+    return;
+  }
+  const row = e.target.closest('[data-id]'); if (!row) return;
+  try { inv = await store.get(row.dataset.id); fillForm(); $('#drawer').classList.remove('open'); window.scrollTo(0, 0); }
+  catch (err) { toast(err.message, true); }
+});
+
+/* ---------- signature / stamp image (optional, stored in database) ---------- */
+function showSig(src) {
+  const b = $('#sigbox');
+  b.classList.toggle('has', !!src);
+  b.innerHTML = src ? `<img src="${src}" alt="signature">` : '<span class="hint">Click to add signature / stamp</span>';
+}
+$('#sigbox').onclick = () => $('#sigfile').click();
+$('#sigbox').oncontextmenu = async e => { e.preventDefault(); if (confirm('Remove signature image?')) { await store.putSettings({ signature_image: '' }); showSig(''); } };
+$('#sigfile').onchange = e => {
+  const f = e.target.files[0]; if (!f) return;
+  const img = new Image(), url = URL.createObjectURL(f);
+  img.onload = async () => {
+    const s = Math.min(1, 480 / Math.max(img.width, img.height));
+    const c = document.createElement('canvas'); c.width = Math.round(img.width * s); c.height = Math.round(img.height * s);
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    const data = c.toDataURL('image/png'); URL.revokeObjectURL(url);
+    try { await store.putSettings({ signature_image: data }); showSig(data); toast('Signature saved'); } catch (err) { toast(err.message, true); }
+  };
+  img.src = url; e.target.value = '';
+};
+
+/* ---------- company / invoice settings ---------- */
+function loadCfg(raw) {
+  let o = {};
+  try { o = typeof raw === 'string' ? JSON.parse(raw) : (raw || {}); } catch (e) {}
+  cfg = { ...DEFAULT_CFG, ...o };
+}
+function applyCfg() {
+  const lines = String(cfg.company_lines || '').split('\n').map(x => x.trim()).filter(Boolean);
+  const contact = [cfg.phone && '\u2706 ' + cfg.phone, cfg.email && '\u2709 ' + cfg.email].filter(Boolean).join(' ');
+  $('#coBlock').innerHTML = `<h1>${esc(cfg.company_name)}</h1>` + lines.concat(contact ? [contact] : []).map(l => `<div>${esc(l)}</div>`).join('');
+  $('#docTitle').innerHTML = esc(cfg.invoice_title || 'TAX INVOICE').replace(/ /g, '<br>');
+  $('#signFor').textContent = cfg.sign_text || ('For, ' + cfg.company_name);
+  $('#signFor').style.textTransform = cfg.sign_text ? 'none' : 'uppercase';
+  $('#signLbl').textContent = cfg.sign_label;
+  if (inv) renderItems();
+}
+const SF = { s_name: 'company_name', s_lines: 'company_lines', s_phone: 'phone', s_email: 'email', s_title: 'invoice_title', s_currency: 'currency', s_prefix: 'invoice_prefix', s_unit: 'default_unit', s_tax: 'default_tax_rate', s_signlabel: 'sign_label', s_signtext: 'sign_text', s_notes: 'default_notes' };
+function fillSettings(c) { Object.entries(SF).forEach(([id, k]) => { $('#' + id).value = c[k] ?? ''; }); }
+$('#btnSettings').onclick = () => { fillSettings(cfg); $('#dlg').showModal(); };
+$('#s_cancel').onclick = () => $('#dlg').close();
+$('#s_reset').onclick = () => { if (confirm('Restore the original company details and defaults?')) fillSettings(DEFAULT_CFG); };
+$('#cfgForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const n = {};
+  Object.entries(SF).forEach(([id, k]) => { n[k] = $('#' + id).value.trim(); });
+  if (!n.company_name) return toast('Company name is required', true);
+  if (!n.currency) return toast('Currency is required', true);
+  n.default_tax_rate = num(n.default_tax_rate);
+  n.invoice_prefix = n.invoice_prefix || 'INV-';
+  cfg = { ...DEFAULT_CFG, ...n };
+  applyCfg();
+  $('#dlg').close();
+  try {
+    await store.putSettings({ company_cfg: JSON.stringify(cfg) });
+    toast('Settings saved');
+    if (store === Local && Gdrive.connected && Gdrive.clientId) Gdrive.sync().then(() => setMode()).catch(err => toast('Drive sync failed: ' + err.message, true));
+  } catch (err) { toast(err.message, true); }
+});
+
+/* ---------- Drive sync button ---------- */
+async function afterSync() {
+  await loadCustomers();
+  try { const st = await store.settings(); showSig(st.signature_image); loadCfg(st.company_cfg); applyCfg(); } catch (e) {}
+  if ($('#drawer').classList.contains('open')) renderList();
+}
+$('#btnDrive').onclick = async () => {
+  if (!Gdrive.clientId) {
+    const v = prompt('Paste your Google OAuth Client ID (see README, step "Google Drive sync"):');
+    if (!v) return;
+    localStorage.setItem('gd_client', v.trim());
+    Gdrive.loadGIS().catch(() => {});
+    return toast('Client ID saved. Tap Drive sync once more to sign in.');
+  }
+  try { toast('Syncing...'); await Gdrive.sync(); await afterSync(); setMode(); toast('Synced with Google Drive'); }
+  catch (e) { toast(e.message, true); }
+};
+$('#btnDrive').oncontextmenu = e => { e.preventDefault(); if (confirm('Change the Google Client ID?')) { localStorage.removeItem('gd_client'); localStorage.removeItem('gd_ok'); localStorage.removeItem('gd_file'); Gdrive.token = null; toast('Client ID cleared'); } };
+function setMode() {
+  const m = $('#mode');
+  if (store === Remote) return;
+  m.className = 'off';
+  m.textContent = '\u25CF browser mode' + (Gdrive.connected ? ' \u00B7 Drive sync on' : ' (this device only)');
+}
+
+/* ---------- boot ---------- */
+(async function init() {
+  try { const pg = await Remote.j('GET', '/api/ping'); store = Remote; $('#mode').textContent = '\u25CF database connected' + (pg.drive ? ' \u00B7 Google Drive backup on' : ''); }
+  catch (e) { store = Local; $('#btnDrive').hidden = false; setMode(); if (Gdrive.clientId) Gdrive.loadGIS().catch(() => {}); }
+  await loadCustomers();
+  try { const st = await store.settings(); showSig(st.signature_image); loadCfg(st.company_cfg); } catch (e) {}
+  applyCfg();
+  await newInvoice();
+})();
+</script>
+</body>
+</html>
