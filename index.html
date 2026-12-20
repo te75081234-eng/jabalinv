@@ -100,6 +100,19 @@ dialog .two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 dialog .actions{display:flex;gap:8px;align-items:center;margin-top:8px}
 .hint2{font-size:12px;color:var(--mut)}
 @media (max-width:600px){dialog .two{grid-template-columns:1fr}}
+dialog.wide{width:min(1000px,96vw)}
+.mapgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin:8px 0}
+dialog .mapgrid select{width:100%;margin-top:4px;border:1px solid #cbd5e1;border-radius:8px;padding:6px;font:inherit;font-weight:400}
+details{margin:8px 0;border:1px solid #e2e8f0;border-radius:8px;padding:6px 10px}summary{cursor:pointer;font-weight:600;font-size:13px}
+.imptbl{overflow-x:auto;margin-top:10px}
+#impTable{min-width:780px;font-size:13px}
+#impTable th{background:var(--soft);padding:6px;text-align:left;font-size:12px;text-transform:uppercase;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+#impTable td{padding:5px 6px;border-bottom:1px solid #e2e8f0;vertical-align:middle}
+#impTable td input[type=text],#impTable td input:not([type=checkbox]){width:100%;margin:0;padding:5px 6px;border:1px solid #cbd5e1;border-radius:6px;font:inherit;font-size:13px}
+#impTable td input[type=checkbox]{width:auto;margin:0}
+#impTable .src{max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--mut)}
+#impTable .bad{color:#b45309;font-size:12px}
+#impTable .r{text-align:right;white-space:nowrap}
 @media print{
   @page{size:A4;margin:12mm}
   html,body{background:#fff}
@@ -124,6 +137,7 @@ dialog .actions{display:flex;gap:8px;align-items:center;margin-top:8px}
   <button class="btn" id="btnPrint">Print / PDF</button>
   <button class="btn" id="btnList">Saved invoices</button>
   <button class="btn" id="btnSettings">&#9881; Settings</button>
+  <button class="btn" id="btnImport">&#8682; Import old invoices</button>
   <button class="btn" id="btnDrive" hidden>&#9729; Drive sync</button>
   <span id="who" hidden></span><button class="btn" id="btnOut" hidden>Sign out</button>
 </div>
@@ -212,6 +226,25 @@ dialog .actions{display:flex;gap:8px;align-items:center;margin-top:8px}
       <button type="submit" class="btn primary" id="s_save" value="save">Save settings</button>
     </div>
   </form>
+</dialog>
+
+<dialog id="impDlg" class="no-print wide">
+  <div style="padding:18px 20px;overflow:auto;max-height:92vh">
+    <h2 style="margin:0 0 4px">Import previous invoices</h2>
+    <p class="hint2">Choose old invoices: PDF (text-based), Excel, CSV or JSON. They are converted to your current invoice format and company details. Check the list below before importing. Photos and scanned images cannot be read.</p>
+    <input type="file" id="impFile" multiple accept=".pdf,.csv,.txt,.xlsx,.xls,.json,application/pdf">
+    <div id="impStatus" class="hint2" style="margin-top:6px"></div>
+    <div id="impMap"></div>
+    <div class="imptbl"><table id="impTable">
+      <thead><tr><th><input type="checkbox" id="impAll" checked title="Select all"></th><th>File</th><th>Invoice #</th><th>Date</th><th>Customer</th><th class="r">Items</th><th class="r">Total</th><th>Check</th></tr></thead>
+      <tbody id="impBody"></tbody>
+    </table></div>
+    <div class="actions" style="margin-top:12px">
+      <span id="impCount" class="hint2"></span><span style="flex:1"></span>
+      <button class="btn" id="impClose">Close</button>
+      <button class="btn primary" id="impGo" disabled>Import selected</button>
+    </div>
+  </div>
 </dialog>
 
 <div id="login" class="no-print" hidden>
@@ -645,6 +678,319 @@ function setMode() {
   const w = $('#who'), o = $('#btnOut');
   w.hidden = o.hidden = !Gdrive.user; w.textContent = Gdrive.user || '';
 }
+
+/* ---------- import previous invoices (PDF / Excel / CSV / JSON) ---------- */
+const PDFJS_URL = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js';
+const PDFJS_WORKER = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js';
+const XLSX_URL = 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js';
+const scriptCache = {};
+const loadScript = src => scriptCache[src] || (scriptCache[src] = new Promise((res, rej) => {
+  const s = document.createElement('script'); s.src = src; s.onload = res;
+  s.onerror = () => { delete scriptCache[src]; rej(new Error('Could not load a helper library - check your internet connection')); };
+  document.head.appendChild(s);
+}));
+
+function parseNumber(v) {
+  if (v == null) return null;
+  let t = String(v).replace(/[^\d.,\-]/g, '');
+  if (!/\d/.test(t)) return null;
+  if (t.includes(',') && t.includes('.')) t = t.replace(/,/g, '');
+  else if (t.includes(',')) t = /,\d{3}$/.test(t) ? t.replace(/,/g, '') : t.replace(',', '.');
+  const n = parseFloat(t);
+  return isFinite(n) ? n : null;
+}
+const MONTHS = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
+function normDate(v) {
+  const s = String(v ?? '').trim(); if (!s) return '';
+  let m, y, mo, d;
+  if ((m = /^(\d{4})[-\/.](\d{1,2})[-\/.](\d{1,2})/.exec(s))) { y = +m[1]; mo = +m[2]; d = +m[3]; }
+  else if ((m = /^(\d{1,2})[-\/.](\d{1,2})[-\/.](\d{2,4})/.exec(s))) { d = +m[1]; mo = +m[2]; y = +m[3]; if (y < 100) y += 2000; if (mo > 12 && d <= 12) [d, mo] = [mo, d]; }
+  else if ((m = /^(\d{1,2})\s+([A-Za-z]{3,})\.?,?\s+(\d{4})/.exec(s)) && MONTHS[m[2].slice(0, 3).toLowerCase()]) { d = +m[1]; mo = MONTHS[m[2].slice(0, 3).toLowerCase()]; y = +m[3]; }
+  else if ((m = /^([A-Za-z]{3,})\.?\s+(\d{1,2}),?\s+(\d{4})/.exec(s)) && MONTHS[m[1].slice(0, 3).toLowerCase()]) { mo = MONTHS[m[1].slice(0, 3).toLowerCase()]; d = +m[2]; y = +m[3]; }
+  else return '';
+  if (mo < 1 || mo > 12 || d < 1 || d > 31) return '';
+  return `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+}
+const newDraft = src => ({ src, number: '', date: '', customer: { name: '', address: '', phone: '', vat_no: '' }, notes: '', items: [], declaredTotal: null, warn: [], sel: true });
+
+/* --- PDF: text with positions -> invoice --- */
+async function pdfPages(file) {
+  await loadScript(PDFJS_URL);
+  pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS_WORKER;
+  const doc = await pdfjsLib.getDocument({ data: await file.arrayBuffer() }).promise;
+  const pages = [];
+  for (let p = 1; p <= doc.numPages; p++) {
+    const page = await doc.getPage(p), vp = page.getViewport({ scale: 1 }), tc = await page.getTextContent();
+    pages.push({ w: vp.width, h: vp.height, items: tc.items.filter(i => i.str && i.str.trim()).map(i => ({ s: i.str, x: i.transform[4], y: vp.height - i.transform[5], w: i.width, h: Math.abs(i.height) || Math.abs(i.transform[3]) || 10 })) });
+  }
+  return pages;
+}
+function pdfLines(items) {
+  const its = items.slice().sort((a, b) => a.y - b.y || a.x - b.x), lines = [];
+  its.forEach(it => { const L = lines.find(l => Math.abs(l.y - it.y) <= 3); if (L) L.items.push(it); else lines.push({ y: it.y, items: [it] }); });
+  lines.forEach(l => {
+    l.items.sort((a, b) => a.x - b.x);
+    const out = [];
+    l.items.forEach(it => {
+      const p = out[out.length - 1], gap = p ? it.x - (p.x + p.w) : 0;
+      if (p && gap < 0.45 * Math.max(p.h, it.h, 8)) { p.s += (gap > 0.6 ? ' ' : '') + it.s; p.w = it.x + it.w - p.x; p.h = Math.max(p.h, it.h); }
+      else out.push({ ...it });
+    });
+    l.items = out.map(o => ({ ...o, s: o.s.replace(/\s+/g, ' ').trim() })).filter(o => o.s);
+    l.text = l.items.map(o => o.s).join(' ');
+  });
+  return lines.sort((a, b) => a.y - b.y);
+}
+function parseInvoicePages(pages, srcName) {
+  const d = newDraft(srcName || 'PDF');
+  const P = pages.map(pg => ({ w: pg.w, lines: pdfLines(pg.items) }));
+  const allLines = P.flatMap(p => p.lines), joined = allLines.map(l => l.text).join('\n');
+  if (!joined.trim()) { d.warn.push('No text found - this looks like a scanned image (not supported)'); return d; }
+
+  let m = /Invoice\s*(?:#|No\.?|Number|Num)\s*[:\-]?\s*([A-Za-z0-9][A-Za-z0-9\-\/_.]*)/i.exec(joined) || /\b(INV[-\s]?\d+)\b/i.exec(joined);
+  d.number = m ? m[1].replace(/\.$/, '') : '';
+  if (!d.number) d.warn.push('Invoice number not found');
+  const dl = allLines.find(l => /invoice\s*date/i.test(l.text)) || allLines.find(l => /\bdate\b/i.test(l.text));
+  if (dl) { const x = /date\s*[:\-]?\s*(.{6,25})/i.exec(dl.text); d.date = x ? normDate(x[1]) : ''; }
+  if (!d.date) { const x = /\b(\d{1,2}[-\/.]\d{1,2}[-\/.]\d{2,4}|\d{4}-\d{2}-\d{2})\b/.exec(joined); d.date = x ? normDate(x[1]) : ''; }
+  if (!d.date) d.warn.push('Date not found');
+
+  let cols = null, bandTop0 = Infinity;
+  P.forEach((pg, pi) => {
+    const hl = pg.lines.find(l => /description|item|particulars/i.test(l.text) && /\b(qty|quantity)\b/i.test(l.text));
+    let start = 0;
+    if (hl) {
+      const band = pg.lines.filter(l => Math.abs(l.y - hl.y) <= 14).flatMap(l => l.items), c = {};
+      band.forEach(it => {
+        const t = it.s.toLowerCase(), r = it.x + it.w;
+        if (/^(#|no\.?|sr\.?(\s*no\.?)?|s\.?\s?no\.?)$/.test(t)) c.noX = it.x;
+        else if (/^(description|item|particulars|item description)$/.test(t)) c.descL = it.x;
+        else if (/^(qty|quantity)$/.test(t)) { c.qtyR = r; c.qtyL = it.x; }
+        else if (/^(price|rate|unit price|unit rate)$/.test(t)) c.priceR = r;
+        else if (/taxable/.test(t)) c.taxableR = Math.max(c.taxableR || 0, r);
+        else if (/^amount$/.test(t)) c.amountR = r;
+        else if (/^(tax|vat|tax %|vat %|tax amount|vat amount)$/.test(t)) c.taxR = r;
+        else if (/^(total|line total|net amount)$/.test(t)) c.totalR = r;
+      });
+      if (c.amountR) { if (c.taxableR) c.taxableR = Math.max(c.taxableR, c.amountR); else if (!c.totalR) c.totalR = c.amountR; }
+      if (c.qtyR != null) cols = c;
+      start = hl.y + 16;
+      if (pi === 0) bandTop0 = hl.y - 14;
+    }
+    if (!cols) return;
+    const tl = pg.lines.find(l => l.y > start && /^(taxable amount|sub\s*-?\s*total|net total|grand total|total)\b/i.test(l.text));
+    const end = tl ? tl.y : Infinity;
+    const noLeft = cols.noX != null ? cols.noX : (cols.descL != null ? cols.descL - 30 : 0);
+    const descL = cols.descL != null ? cols.descL : noLeft + 20;
+    const qtyBound = (cols.qtyL != null ? cols.qtyL : cols.qtyR - 40) - 4;
+    const region = pg.lines.filter(l => l.y > start && l.y < end).flatMap(l => l.items);
+    const starts = region.filter(it => /^\d{1,3}$/.test(it.s) && it.x < descL - 2 && it.x > noLeft - 12).sort((a, b) => a.y - b.y);
+    const numCols = [['qty', cols.qtyR], ['price', cols.priceR], ['taxable', cols.taxableR], ['tax', cols.taxR], ['total', cols.totalR]].filter(x => x[1] != null);
+    const lineTexts = arr => { const ls = []; arr.slice().sort((a, b) => a.y - b.y || a.x - b.x).forEach(it => { const L = ls.find(l => Math.abs(l.y - it.y) <= 3); if (L) L.t.push(it.s); else ls.push({ y: it.y, t: [it.s] }); }); return ls.map(l => l.t.join(' ')); };
+    starts.forEach((s0, k) => {
+      const yFrom = s0.y - 7, yTo = k + 1 < starts.length ? starts[k + 1].y - 7 : Infinity;
+      const B = { desc: [], qty: [], price: [], taxable: [], tax: [], total: [] };
+      region.filter(it => it.y >= yFrom && it.y < yTo).forEach(it => {
+        if (it.x < descL - 2) return;
+        const r = it.x + it.w;
+        if (r <= qtyBound) { B.desc.push(it); return; }
+        let best = null, bd = 1e9; numCols.forEach(([key, cr]) => { const dd = Math.abs(cr - r); if (dd < bd) { bd = dd; best = key; } });
+        if (best) B[best].push(it);
+      });
+      const dls = lineTexts(B.desc), item = { description: dls[0] || '', details: dls.slice(1).join(' '), qty: 1, unit: '', price: 0, tax_rate: 0 };
+      const ql = lineTexts(B.qty);
+      if (ql.length) { const q = /^([\d.,]+)\s*(.*)$/.exec(ql[0]); if (q) { item.qty = parseNumber(q[1]) ?? 1; item.unit = (q[2] || ql[1] || '').trim(); } else item.unit = ql[0]; }
+      const pr = parseNumber(lineTexts(B.price)[0]), tx = parseNumber(lineTexts(B.taxable)[0]), tot = parseNumber(lineTexts(B.total)[0]);
+      let rate = null, taxAmt = null;
+      lineTexts(B.tax).forEach(t => { if (t.includes('%')) rate = parseNumber(t); else if (taxAmt === null) taxAmt = parseNumber(t); });
+      const q = item.qty || 1;
+      item.price = r3(pr ?? (tx != null ? tx / q : (tot != null ? tot / q : 0)));
+      if (rate == null) rate = (taxAmt != null && tx) ? taxAmt / tx * 100 : 0;
+      item.tax_rate = Math.round(rate * 100) / 100;
+      d.items.push(item);
+    });
+  });
+
+  const gl = allLines.filter(l => /grand\s*total|total\s*due|amount\s*due|balance\s*due/i.test(l.text)).pop();
+  if (gl) { const nums = gl.items.map(i => parseNumber(i.s)).filter(n => n != null); if (nums.length) d.declaredTotal = nums[nums.length - 1]; }
+
+  const P0 = P[0], bill = P0.lines.flatMap(l => l.items).find(it => /^(bill(ed)?\s*to|invoice\s*to|customer|client|sold\s*to)\s*:?$/i.test(it.s));
+  if (bill) {
+    const out = [];
+    P0.lines.filter(l => l.y > bill.y + 3 && l.y < bandTop0 - 2).forEach(l => {
+      const t = l.items.filter(it => it.x >= bill.x - 8 && it.x < P0.w * 0.52).map(i => i.s).join(' ');
+      if (t && !/^(invoice\s*(#|no|date|number)|date\b|due\b)/i.test(t)) out.push(t);
+    });
+    d.customer.name = out[0] || '';
+    const addr = [];
+    out.slice(1).forEach(t => { let x; if ((x = /^(?:tel|phone|mob(?:ile)?|ph)\b[:.\s]*(.+)/i.exec(t))) d.customer.phone = x[1]; else if ((x = /^(?:vat|tax|trn|gstin)\b[^:]*[:\s]+(.+)/i.exec(t))) d.customer.vat_no = x[1]; else addr.push(t); });
+    d.customer.address = addr.join('\n');
+  }
+  if (!d.customer.name) d.warn.push('Customer name not found');
+  if (!d.items.length) {
+    d.warn.push('Items not recognised - added one line with the PDF total, please check');
+    d.items.push({ description: 'Imported invoice (check details)', details: '', qty: 1, unit: cfg.default_unit, price: d.declaredTotal || 0, tax_rate: 0 });
+  } else if (d.declaredTotal != null) {
+    const g = calcAll(d.items).grand_total;
+    if (Math.abs(g - d.declaredTotal) > 0.0005) d.warn.push(`Total differs from the PDF (${r3(d.declaredTotal).toFixed(3)}) - check items`);
+  }
+  return d;
+}
+
+/* --- CSV / Excel tables with column mapping --- */
+const FIELDS = [['number', 'Invoice no.'], ['date', 'Date'], ['customer', 'Customer name'], ['address', 'Customer address'], ['phone', 'Phone'], ['vat', 'VAT no.'],
+  ['description', 'Item / description'], ['details', 'Item details'], ['qty', 'Qty'], ['unit', 'Unit'], ['price', 'Unit price'], ['tax_rate', 'Tax %'], ['total', 'Line total']];
+const GUESS = {
+  number: /^(invoice\s*(#|no\.?|number|num)|inv\.?\s*(#|no\.?|number)?|bill\s*no\.?|voucher.*)$/i,
+  date: /date/i, customer: /^(customer|client|bill\s*to|party|buyer|name)/i, address: /address|city|location/i,
+  phone: /phone|mobile|tel\b|contact/i, vat: /(vat|tax)\s*(no|number|id)|trn/i,
+  description: /^(item|description|product|particulars|service)/i, details: /detail|specification|remark/i,
+  qty: /^(qty|quantity)/i, unit: /^(unit|uom)$/i, price: /(price|rate)/i, tax_rate: /(tax|vat)\s*(%|rate|percent)|^(tax|vat)$/i, total: /^(total|amount|grand)/i,
+};
+function guessMap(header) {
+  const map = {}, used = new Set();
+  ['number', 'vat', 'tax_rate', 'date', 'customer', 'address', 'phone', 'description', 'details', 'qty', 'unit', 'price', 'total'].forEach(k => {
+    const i = header.findIndex((h, ix) => !used.has(ix) && GUESS[k].test(String(h).trim()));
+    if (i >= 0) { map[k] = i; used.add(i); }
+  });
+  return map;
+}
+function parseCSV(text) {
+  const first = text.split(/\r?\n/, 1)[0], delim = [',', ';', '\t'].map(c => [c, first.split(c).length]).sort((a, b) => b[1] - a[1])[0][0];
+  const rows = []; let row = [], cur = '', q = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (q) { if (ch === '"') { if (text[i + 1] === '"') { cur += '"'; i++; } else q = false; } else cur += ch; }
+    else if (ch === '"') q = true;
+    else if (ch === delim) { row.push(cur); cur = ''; }
+    else if (ch === '\n' || ch === '\r') { if (ch === '\r' && text[i + 1] === '\n') i++; row.push(cur); rows.push(row); row = []; cur = ''; }
+    else cur += ch;
+  }
+  if (cur || row.length) { row.push(cur); rows.push(row); }
+  return rows.filter(r => r.some(c => String(c).trim()));
+}
+function tableSource(name, rows) {
+  let h = rows.findIndex(r => r.filter(c => String(c).trim()).length >= 3 && r.filter(c => Object.values(GUESS).some(rx => rx.test(String(c).trim()))).length >= 2);
+  if (h < 0) h = 0;
+  const header = rows[h].map(c => String(c ?? '').trim());
+  return { name, header, rows: rows.slice(h + 1), map: guessMap(header) };
+}
+function buildFromTable(src) {
+  const idx = {}; FIELDS.forEach(([k]) => { const v = src.map[k]; idx[k] = (v === undefined || v === '' || v === null) ? -1 : +v; });
+  const val = (r, k) => idx[k] < 0 ? '' : String(r[idx[k]] ?? '').trim();
+  const groups = new Map(); let lastNum = '', n = 0;
+  src.rows.forEach(r => {
+    if (!r.some(c => String(c ?? '').trim())) return;
+    let num = val(r, 'number'); if (idx.number >= 0) { if (!num) num = lastNum; lastNum = num; }
+    const key = idx.number >= 0 ? 'n:' + num : 'r:' + (n++);
+    let d = groups.get(key);
+    if (!d) { d = newDraft(src.name); d.number = num; groups.set(key, d); }
+    if (!d.date) d.date = normDate(val(r, 'date'));
+    if (!d.customer.name) d.customer = { name: val(r, 'customer'), address: val(r, 'address'), phone: val(r, 'phone'), vat_no: val(r, 'vat') };
+    const qty = parseNumber(val(r, 'qty')) ?? 1, rate = parseNumber(val(r, 'tax_rate')) ?? 0, pr = parseNumber(val(r, 'price')), tot = parseNumber(val(r, 'total'));
+    const desc = val(r, 'description');
+    if (!desc && pr == null && tot == null) return;
+    d.items.push({ description: desc, details: val(r, 'details'), qty, unit: val(r, 'unit') || cfg.default_unit, tax_rate: rate, price: r3(pr != null ? pr : (tot != null ? tot / (1 + rate / 100) / (qty || 1) : 0)) });
+  });
+  const out = [...groups.values()].filter(d => d.items.length);
+  out.forEach(d => { if (!d.date) d.warn.push('Date not found'); if (!d.customer.name) d.warn.push('Customer name not found'); });
+  return out;
+}
+
+/* --- JSON (this app's backup / Drive data) --- */
+function draftsFromJSON(text, name) {
+  const j = JSON.parse(text), arr = Array.isArray(j) ? j : (j.invoices || []);
+  return arr.map(i => {
+    const d = newDraft(name), c = i.customer || {};
+    d.number = String(i.number || ''); d.date = normDate(i.date || i.invoice_date); d.notes = i.notes || '';
+    d.customer = { name: c.name || i.customer_name || '', address: c.address || i.customer_address || '', phone: c.phone || '', vat_no: c.vat_no || '' };
+    d.items = (i.items || []).map(it => ({ description: it.description || '', details: it.details || '', qty: num(it.qty) || 1, unit: it.unit || '', price: num(it.price), tax_rate: num(it.tax_rate) }));
+    if (!d.date) d.warn.push('Date not found'); if (!d.customer.name) d.warn.push('Customer name not found'); if (!d.items.length) d.warn.push('No items');
+    return d;
+  });
+}
+
+/* --- dialog --- */
+const imp = { fixed: [], tables: [], drafts: [], existing: new Map() };
+function rebuildImp() {
+  imp.drafts = imp.fixed.concat(imp.tables.flatMap(buildFromTable));
+  renderImp();
+}
+function renderImp() {
+  $('#impMap').innerHTML = imp.tables.map((t, ti) => `<details open><summary>${esc(t.name)} - ${t.rows.length} rows: match your columns</summary><div class="mapgrid">` +
+    FIELDS.map(([k, l]) => `<label>${l}<select data-ti="${ti}" data-fk="${k}"><option value="">(not used)</option>${t.header.map((h, i) => `<option value="${i}" ${t.map[k] === i ? 'selected' : ''}>${esc(h || 'Column ' + (i + 1))}</option>`).join('')}</select></label>`).join('') + '</div></details>').join('');
+  $('#impBody').innerHTML = imp.drafts.map((d, i) => {
+    const ex = imp.existing.has(d.number), w = d.warn.slice(); if (ex) w.unshift('Number exists - tick to overwrite it');
+    return `<tr data-i="${i}"><td><input type="checkbox" data-f="sel" ${d.sel ? 'checked' : ''}></td><td class="src">${esc(d.src)}</td>
+      <td><input data-f="number" value="${esc(d.number)}" placeholder="auto"></td><td><input type="date" data-f="date" value="${esc(d.date)}"></td>
+      <td><input data-f="cname" value="${esc(d.customer.name)}"></td><td class="r">${d.items.length}</td><td class="r">${fmt(calcAll(d.items).grand_total)}</td>
+      <td class="w ${w.length ? 'bad' : ''}">${w.length ? w.map(esc).join('<br>') : 'OK'}</td></tr>`;
+  }).join('');
+  const n = imp.drafts.filter(d => d.sel).length;
+  $('#impCount').textContent = imp.drafts.length ? `${imp.drafts.length} invoice(s) found, ${n} selected` : '';
+  $('#impGo').disabled = !n;
+}
+$('#btnImport').onclick = async () => {
+  imp.fixed = []; imp.tables = []; imp.drafts = []; $('#impStatus').textContent = ''; $('#impFile').value = '';
+  try { imp.existing = new Map((await store.list()).map(r => [r.number, r.id])); } catch (e) { imp.existing = new Map(); }
+  renderImp(); $('#impDlg').showModal();
+};
+$('#impClose').onclick = () => $('#impDlg').close();
+$('#impFile').onchange = async e => {
+  const files = [...e.target.files], st = $('#impStatus'); if (!files.length) return;
+  for (const f of files) {
+    st.textContent = 'Reading ' + f.name + ' ...';
+    const ext = f.name.split('.').pop().toLowerCase();
+    try {
+      if (ext === 'pdf') { const d = parseInvoicePages(await pdfPages(f), f.name); d.sel = !imp.existing.has(d.number); imp.fixed.push(d); }
+      else if (ext === 'json') draftsFromJSON(await f.text(), f.name).forEach(d => { d.sel = !imp.existing.has(d.number); imp.fixed.push(d); });
+      else if (ext === 'csv' || ext === 'txt') imp.tables.push(tableSource(f.name, parseCSV(await f.text())));
+      else if (ext === 'xlsx' || ext === 'xls') {
+        await loadScript(XLSX_URL);
+        const wb = XLSX.read(await f.arrayBuffer(), { type: 'array' });
+        imp.tables.push(tableSource(f.name, XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: false, dateNF: 'yyyy-mm-dd', defval: '' })));
+      } else throw new Error('Unsupported file type (photos / scanned images cannot be read)');
+    } catch (err) { toast(f.name + ': ' + err.message, true); }
+  }
+  st.textContent = '';
+  imp.drafts = []; rebuildImp();
+  imp.drafts.forEach(d => { if (imp.existing.has(d.number)) d.sel = false; });
+  renderImp();
+};
+$('#impMap').addEventListener('change', e => {
+  const s = e.target.closest('select'); if (!s) return;
+  imp.tables[+s.dataset.ti].map[s.dataset.fk] = s.value === '' ? '' : +s.value;
+  rebuildImp(); imp.drafts.forEach(d => { if (imp.existing.has(d.number)) d.sel = false; }); renderImp();
+});
+$('#impBody').addEventListener('change', e => {
+  const f = e.target.dataset.f; if (!f) return;
+  const d = imp.drafts[+e.target.closest('tr').dataset.i];
+  if (f === 'sel') d.sel = e.target.checked; else if (f === 'number') d.number = e.target.value.trim(); else if (f === 'date') d.date = e.target.value; else if (f === 'cname') d.customer.name = e.target.value.trim();
+  renderImp();
+});
+$('#impAll').onchange = e => { imp.drafts.forEach(d => { d.sel = e.target.checked; }); renderImp(); };
+$('#impGo').onclick = async () => {
+  const btn = $('#impGo'); btn.disabled = true;
+  let ok = 0, upd = 0, skip = [];
+  try {
+    const byNum = new Map((await store.list()).map(r => [r.number, r.id]));
+    let seq = 0; const m = /(\d+)$/.exec(await store.next(cfg.invoice_prefix)); seq = m ? +m[1] : 1;
+    for (const d of imp.drafts.filter(x => x.sel)) {
+      if (!d.number) { while (byNum.has(cfg.invoice_prefix + seq)) seq++; d.number = cfg.invoice_prefix + seq++; }
+      if (!d.date || !d.customer.name) { skip.push(d.number + ' (date/customer missing)'); continue; }
+      const payload = { number: d.number, date: d.date, customer: d.customer, notes: d.notes, items: d.items };
+      try {
+        if (byNum.has(d.number)) { await store.update(byNum.get(d.number), payload); upd++; }
+        else { const r = await store.create(payload); byNum.set(d.number, r.id); ok++; }
+      } catch (err) { skip.push(d.number + ' (' + err.message + ')'); }
+    }
+  } catch (err) { toast(err.message, true); btn.disabled = false; return; }
+  if (!skip.length) $('#impDlg').close();
+  else { imp.drafts = imp.drafts.filter(d => skip.some(s => s.startsWith(d.number + ' '))); imp.drafts.forEach(d => { d.sel = true; }); renderImp(); $('#impStatus').textContent = 'Not imported: ' + skip.join('; '); }
+  toast(`Imported ${ok} new, ${upd} updated${skip.length ? ', ' + skip.length + ' need attention' : ''}`, !!skip.length);
+  await loadCustomers(); if ($('#drawer').classList.contains('open')) renderList();
+  if ((ok || upd) && store === Local && Gdrive.connected && Gdrive.clientId) Gdrive.sync().then(() => setMode()).catch(err => toast('Saved here, Drive sync failed: ' + err.message, true));
+};
 
 /* ---------- boot ---------- */
 async function startApp() {
