@@ -1,11 +1,19 @@
-# Jabal Thamir - Tax Invoice Maker
+# Jabal Thamir - Invoice & Quotation Maker
 
-Single-page invoice generator (index.html) with two ways to run:
+Single-page invoice and quotation generator (index.html) with two ways to run:
 
 1. **Website (GitHub Pages)** - open from any phone/computer. Data is stored in that
    browser and can be synced to your Google Drive so every device sees the same invoices.
 2. **Own server (optional)** - `python3 server.py` gives a SQLite database
    (see "Server mode" below).
+
+## Invoices and quotations
+One program, two document types: "+ New Invoice" and "+ New Quotation". Both are saved in the same
+place (browser / Google Drive file `jabal-invoices-data.json`), listed in "Saved invoices" (filter: All / Invoices /
+Quotations) and numbered separately (INV-n, Quote-n). A saved quotation can be turned into an invoice with
+"Convert to Invoice". Print / PDF saves the document first. Quotation settings (title, prefix, first number,
+phone, greeting, closing note) are in Settings. Invoices saved by the earlier version load unchanged.
+In server mode (server.py) quotations are stored like invoices (recognised by the Quote- prefix).
 
 ## Login (website mode)
 The website asks you to sign in with Google before showing any invoices. Your data is loaded from
