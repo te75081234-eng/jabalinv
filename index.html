@@ -113,7 +113,17 @@ details{margin:8px 0;border:1px solid #e2e8f0;border-radius:8px;padding:6px 10px
 #impTable .src{max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--mut)}
 #impTable .bad{color:#b45309;font-size:12px}
 #impTable .r{text-align:right;white-space:nowrap}
+.dateinp{border:1px solid #cbd5e1;border-radius:6px;padding:4px 6px;font:inherit;color:inherit;background:#fff;cursor:pointer}
+.print-only{display:none}
+.sigtools{display:flex;justify-content:flex-end;align-items:center;gap:8px;flex-wrap:wrap;margin-top:22px}
+.sigtools label{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:600;cursor:pointer}
+.sigtools .btn{padding:5px 10px;font-size:13px}
+.sigtools .btn:disabled{opacity:.45;cursor:default}
+.sign.off{display:none}
+.ed{border:1px solid #cbd5e1;background:#fff;border-radius:6px;padding:4px 8px;font-size:12px;font-weight:600;white-space:nowrap}
+#dateDlg{width:min(340px,94vw)}
 @media print{
+  .print-only{display:inline}
   @page{size:A4;margin:12mm}
   html,body{background:#fff}
   .no-print,.toolbar,.drawer,.toast,.c-del,.addrow{display:none!important}
@@ -151,7 +161,7 @@ body:not(.quo) .q-only{display:none!important}
   <button class="btn primary" id="btnSave">Save</button>
   <button class="btn" id="btnConv" hidden>Convert to Invoice</button>
   <button class="btn" id="btnPrint">Print / PDF</button>
-  <button class="btn" id="btnList">Saved invoices</button>
+  <button class="btn" id="btnList">Saved invoices &amp; quotations</button>
   <button class="btn" id="btnSettings">&#9881; Settings</button>
   <button class="btn" id="btnImport">&#8682; Import old invoices</button>
   <button class="btn" id="btnDrive" hidden>&#9729; Drive sync</button>
@@ -186,7 +196,7 @@ body:not(.quo) .q-only{display:none!important}
     </div>
     <div class="inv">
       <div class="row"><b id="lblNo">Invoice#</b><span class="v"><input class="f r" data-bind="number" placeholder="INV-1"></span></div>
-      <div class="row"><b id="lblDate">Invoice Date:</b><span class="v"><label class="datebox"><span id="dateTxt"></span><input type="date" data-bind="date"></label></span></div>
+      <div class="row"><b id="lblDate">Invoice Date:</b><span class="v"><input type="date" class="dateinp no-print" data-bind="date" title="Change date"><span class="print-only" id="dateTxt"></span></span></div>
     </div>
   </div>
 
@@ -214,7 +224,12 @@ body:not(.quo) .q-only{display:none!important}
     <textarea class="f" rows="2" data-bind="notes" placeholder="Notes / payment terms (optional)"></textarea>
   </div>
 
-  <div class="sign">
+  <div class="sigtools no-print">
+    <label><input type="checkbox" id="signOn" checked> Show signature section</label>
+    <button type="button" class="btn" id="btnSigAdd">Add / change signature</button>
+    <button type="button" class="btn danger" id="btnSigDel" disabled>Remove signature</button>
+  </div>
+  <div class="sign" id="signArea">
     <div class="for" id="signFor"></div>
     <div class="sigbox" id="sigbox" title="Click to add signature / stamp image"><span class="hint">Click to add signature / stamp</span></div>
     <div class="signlbl" id="signLbl"></div>
@@ -249,6 +264,18 @@ body:not(.quo) .q-only{display:none!important}
       <span style="flex:1"></span>
       <button type="button" class="btn" id="s_cancel">Cancel</button>
       <button type="submit" class="btn primary" id="s_save" value="save">Save settings</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="dateDlg" class="no-print">
+  <form method="dialog" id="dateForm">
+    <h2 id="dateDlgTitle"></h2>
+    <label>New date<input type="date" id="newDate" required></label>
+    <div class="actions">
+      <span style="flex:1"></span>
+      <button type="button" class="btn" id="dateCancel">Cancel</button>
+      <button type="submit" class="btn primary">Save date</button>
     </div>
   </form>
 </dialog>
@@ -377,7 +404,7 @@ const Local = {
     const d = this.load();
     if (d.invoices.some(x => x.number === inv.number && x.id !== id)) throw Object.assign(new Error(`Invoice number ${inv.number} already exists`), { status: 409 });
     const items = inv.items.map(it => ({ ...it, qty: num(it.qty), price: num(it.price), tax_rate: num(it.tax_rate), ...calcItem(it) }));
-    const rec = { id: id || uid(), type: inv.type === 'quotation' ? 'quotation' : 'invoice', number: inv.number, date: inv.date, customer: { ...inv.customer }, intro: inv.intro || '', notes: inv.notes || '', items, ...calcAll(items), updated: Date.now() };
+    const rec = { id: id || uid(), type: inv.type === 'quotation' ? 'quotation' : 'invoice', number: inv.number, date: inv.date, customer: { ...inv.customer }, intro: inv.intro || '', notes: inv.notes || '', hide_sign: !!inv.hide_sign, items, ...calcAll(items), updated: Date.now() };
     d.invoices = d.invoices.filter(x => x.id !== rec.id).concat(rec);
     this.save(d);
     return rec;
@@ -528,13 +555,21 @@ function applyDoc() {
   $('#btnConv').hidden = !q;
   applyHeader();
 }
+function applySign() {
+  $('#signOn').checked = !inv.hide_sign;
+  $('#signArea').classList.toggle('off', !!inv.hide_sign);
+}
+function syncDrive() {
+  if (store === Local && Gdrive.connected && Gdrive.clientId) Gdrive.sync().then(() => setMode()).catch(e => toast('Saved on this device. Drive sync failed: ' + e.message, true));
+}
 function fillForm() {
   applyDoc();
+  applySign();
   document.querySelectorAll('[data-bind]').forEach(el => {
     el.value = getPath(inv, el.dataset.bind) ?? '';
     if (el.tagName === 'TEXTAREA') autosize(el);
   });
-  $('#dateTxt').textContent = dmy(inv.date) || 'Pick date';
+  $('#dateTxt').textContent = dmy(inv.date);
   renderItems();
   refreshEmpty();
 }
@@ -544,7 +579,7 @@ document.addEventListener('input', e => {
   dirty = true;
   setPath(inv, el.dataset.bind, el.value);
   if (el.tagName === 'TEXTAREA') autosize(el);
-  if (el.type === 'date') $('#dateTxt').textContent = dmy(el.value) || 'Pick date';
+  if (el.type === 'date') $('#dateTxt').textContent = dmy(el.value);
   refreshEmpty();
 });
 $('[data-bind="customer.name"]').addEventListener('change', e => {
@@ -616,13 +651,15 @@ async function loadCustomers() {
 async function save() {
   if (!inv.customer.name.trim()) return toast('Enter the customer name', true);
   if (!inv.number.trim()) return toast('Enter the invoice number', true);
-  const payload = { type: inv.type, number: inv.number, date: inv.date, customer: inv.customer, intro: inv.intro || '', notes: inv.notes, items: inv.items };
+  if (!inv.date) return toast('Select the date', true);
+  const payload = { type: inv.type, number: inv.number, date: inv.date, customer: inv.customer, intro: inv.intro || '', notes: inv.notes, hide_sign: !!inv.hide_sign, items: inv.items };
   try {
     const saved = inv.id ? await store.update(inv.id, payload) : await store.create(payload);
-    const keepType = inv.type, keepIntro = inv.intro;
+    const keepType = inv.type, keepIntro = inv.intro, keepHide = !!inv.hide_sign;
     inv = { ...saved };
     inv.type = saved.type || keepType;
     if (inv.intro === undefined) inv.intro = keepIntro;
+    if (inv.hide_sign === undefined) inv.hide_sign = keepHide;
     dirty = false;
     toast('Saved: ' + inv.number);
     loadCustomers(); if ($('#drawer').classList.contains('open')) renderList();
@@ -661,6 +698,7 @@ async function renderList() {
     <div class="item" data-id="${r.id}">
       <div class="t"><b><span class="badge ${r.type === 'quotation' ? 'qt' : ''}">${r.type === 'quotation' ? 'QUOTE' : 'INV'}</span>${esc(r.number)}</b><small>${esc(r.customer_name)} &middot; ${esc(dmy(r.date))}</small></div>
       <div class="amt">${fmt(r.total)}</div>
+      <button class="ed" data-date="${r.id}" title="Change date">Edit date</button>
       <button class="x" data-rm="${r.id}" title="Delete">&times;</button>
     </div>`).join('') : '<div class="empty">No saved invoices</div>';
 }
@@ -668,7 +706,35 @@ $('#btnList').onclick = () => { $('#drawer').classList.add('open'); renderList()
 $('#btnClose').onclick = () => $('#drawer').classList.remove('open');
 $('#search').addEventListener('input', renderList);
 document.querySelectorAll('[data-flt]').forEach(b => { b.onclick = () => { listFlt = b.dataset.flt; document.querySelectorAll('[data-flt]').forEach(x => x.classList.toggle('on', x === b)); renderList(); }; });
+let dateRec = null;
+$('#dateCancel').onclick = () => $('#dateDlg').close();
+$('#dateForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const date = $('#newDate').value;
+  if (!date) return toast('Select the date', true);
+  const r = dateRec;
+  try {
+    const saved = await store.update(r.id, { type: r.type, number: r.number, date, customer: r.customer, intro: r.intro || '', notes: r.notes || '', hide_sign: !!r.hide_sign, items: r.items });
+    if (inv && String(inv.id) === String(r.id)) {
+      inv.date = date;
+      if (saved && saved.updated) inv.updated = saved.updated;
+      $('[data-bind="date"]').value = date; $('#dateTxt').textContent = dmy(date);
+    }
+    $('#dateDlg').close(); renderList(); toast('Date changed: ' + r.number); syncDrive();
+  } catch (err) { toast(err.message, true); }
+});
 $('#list').addEventListener('click', async e => {
+  const ed = e.target.closest('[data-date]');
+  if (ed) {
+    try {
+      dateRec = await store.get(ed.dataset.date);
+      dateRec.id = ed.dataset.date; dateRec.type = typeOf(dateRec);
+      $('#dateDlgTitle').textContent = dateRec.number;
+      $('#newDate').value = String(dateRec.date || '').slice(0, 10);
+      $('#dateDlg').showModal();
+    } catch (err) { toast(err.message, true); }
+    return;
+  }
   const rm = e.target.closest('[data-rm]');
   if (rm) {
     e.stopPropagation();
@@ -686,10 +752,20 @@ $('#list').addEventListener('click', async e => {
 function showSig(src) {
   const b = $('#sigbox');
   b.classList.toggle('has', !!src);
+  $('#btnSigDel').disabled = !src;
   b.innerHTML = src ? `<img src="${src}" alt="signature">` : '<span class="hint">Click to add signature / stamp</span>';
 }
 $('#sigbox').onclick = () => $('#sigfile').click();
-$('#sigbox').oncontextmenu = async e => { e.preventDefault(); if (confirm('Remove signature image?')) { await store.putSettings({ signature_image: '' }); showSig(''); } };
+async function removeSig() {
+  if (!$('#sigbox img') || !confirm('Remove the signature / stamp image from all invoices and quotations?')) return;
+  try {
+    await store.putSettings({ signature_image: '' }); showSig(''); toast('Signature removed'); syncDrive();
+  } catch (e) { toast(e.message, true); }
+}
+$('#sigbox').oncontextmenu = e => { e.preventDefault(); removeSig(); };
+$('#btnSigDel').onclick = removeSig;
+$('#btnSigAdd').onclick = () => $('#sigfile').click();
+$('#signOn').onchange = e => { inv.hide_sign = !e.target.checked; dirty = true; applySign(); };
 $('#sigfile').onchange = e => {
   const f = e.target.files[0]; if (!f) return;
   const img = new Image(), url = URL.createObjectURL(f);
@@ -698,7 +774,7 @@ $('#sigfile').onchange = e => {
     const c = document.createElement('canvas'); c.width = Math.round(img.width * s); c.height = Math.round(img.height * s);
     c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
     const data = c.toDataURL('image/png'); URL.revokeObjectURL(url);
-    try { await store.putSettings({ signature_image: data }); showSig(data); toast('Signature saved'); } catch (err) { toast(err.message, true); }
+    try { await store.putSettings({ signature_image: data }); showSig(data); toast('Signature saved'); syncDrive(); } catch (err) { toast(err.message, true); }
   };
   img.src = url; e.target.value = '';
 };
